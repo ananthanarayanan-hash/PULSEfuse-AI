@@ -1,14 +1,14 @@
 const SCRIPT_PATTERNS = [
-  { name: 'Hindi (हिन्दी)', regex: /[\u0900-\u097F]/ },
-  { name: 'Bengali (বাংলা)', regex: /[\u0980-\u09FF]/ },
-  { name: 'Tamil (தமிழ்)', regex: /[\u0B80-\u0BFF]/ },
-  { name: 'Telugu (తెలుగు)', regex: /[\u0C00-\u0C7F]/ },
-  { name: 'Gujarati (ગુજરાતી)', regex: /[\u0A80-\u0AFF]/ },
-  { name: 'Kannada (ಕನ್ನಡ)', regex: /[\u0C80-\u0CFF]/ },
-  { name: 'Malayalam (മലയാളം)', regex: /[\u0D00-\u0D7F]/ },
-  { name: 'Odia (ଓଡ଼ିଆ)', regex: /[\u0B00-\u0B7F]/ },
-  { name: 'Punjabi (ਪੰਜਾਬੀ)', regex: /[\u0A00-\u0A7F]/ },
-  { name: 'Urdu (اردو)', regex: /[\u0600-\u06FF]/ },
+  { name: 'Hindi (हिन्दी)', regex: /[\u0900-\u0963\u0966-\u097F]/g },
+  { name: 'Bengali (বাংলা)', regex: /[\u0980-\u09FF]/g },
+  { name: 'Tamil (தமிழ்)', regex: /[\u0B80-\u0BFF]/g },
+  { name: 'Telugu (తెలుగు)', regex: /[\u0C00-\u0C7F]/g },
+  { name: 'Gujarati (ગુજરાતી)', regex: /[\u0A80-\u0AFF]/g },
+  { name: 'Kannada (ಕನ್ನಡ)', regex: /[\u0C80-\u0CFF]/g },
+  { name: 'Malayalam (മലയാളം)', regex: /[\u0D00-\u0D7F]/g },
+  { name: 'Odia (ଓଡ଼ିଆ)', regex: /[\u0B00-\u0B7F]/g },
+  { name: 'Punjabi (ਪੰਜਾਬੀ)', regex: /[\u0A00-\u0A7F]/g },
+  { name: 'Urdu (اردو)', regex: /[\u0600-\u06FF]/g },
 ];
 
 const ROMANIZED_HINDI_HINTS =
@@ -101,10 +101,20 @@ function detectLanguageOffline(text, preferredLanguage) {
     return preferredLanguage;
   }
 
+  let bestMatch = null;
+  let maxCount = 0;
+
   for (const entry of SCRIPT_PATTERNS) {
-    if (entry.regex.test(text)) {
-      return entry.name;
+    const matches = text.match(entry.regex);
+    const count = matches ? matches.length : 0;
+    if (count > maxCount) {
+      maxCount = count;
+      bestMatch = entry.name;
     }
+  }
+
+  if (bestMatch) {
+    return bestMatch;
   }
 
   if (ROMANIZED_HINDI_HINTS.test(text)) return 'Hinglish (Hindi-English)';
