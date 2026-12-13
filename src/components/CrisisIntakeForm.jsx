@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   FileAudio,
   Globe2,
   ImagePlus,
@@ -15,21 +16,31 @@ import {
 import { SUPPORTED_LANGUAGES } from '../data/helplines';
 import { DEMO_PRESETS } from '../data/presets';
 import { formatBytes } from '../utils/mediaCompression';
+import {
+  extractActiveLatinWord,
+  fetchPhoneticSuggestions,
+  isPhoneticLanguageSupported,
+} from '../utils/phoneticTransliteration';
 
 function formatDuration(seconds) {
-  const mins = String(Math.floor(seconds / 60)).padStart(2, '0');
-  const secs = String(seconds % 60).padStart(2, '0');
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '';
+  const rounded = Math.max(0, Math.round(seconds));
+  const mins = String(Math.floor(rounded / 60)).padStart(2, '0');
+  const secs = String(rounded % 60).padStart(2, '0');
   return `${mins}:${secs}`;
 }
 
 export default function CrisisIntakeForm({
   panelClass,
+  isOnline,
   preferredLanguage,
   onPreferredLanguageChange,
   text,
   onTextChange,
-  locationText,
-  onLocationTextChange,
+  locationInput,
+  onLocationInputChange,
+  committedLocationText,
+  onCommitLocation,
   gpsCoords,
   gpsLink,
   isLocating,
@@ -48,6 +59,8 @@ export default function CrisisIntakeForm({
   audioPreviewUrl,
   audioMimeType,
   audioName,
+  audioDurationSec,
+  onAudioDurationDetected,
   isRecording,
   recordingSeconds,
   recordingBytes,
@@ -59,6 +72,100 @@ export default function CrisisIntakeForm({
 }) {
   const imageInputRef = useRef(null);
   const audioInputRef = useRef(null);
+  const textareaRef = useRef(null);
+
+  const [phoneticEnabled, setPhoneticEnabled] = useState(true);
+  const [caretPos, setCaretPos] = useState(0);
+  const [activeWord, setActiveWord] = useState(null);
+  const [suggestions, setSuggestions] = useState([]);
+  const [dismissedWordKey, setDismissedWordKey] = useState('');
+
+  const phoneticAvailable = isPhoneticLanguageSupported(preferredLanguage);
+
+  useEffect(() => {
+    if (!phoneticAvailable || !phoneticEnabled) {
+      setActiveWord(null);
+      setSuggestions([]);
+      return undefined;
+    }
+
+    const found = extractActiveLatinWord(text, caretPos);
+    if (!found) {
+      setActiveWord(null);
+      setSuggestions([]);
+      return undefined;
+    }
+
+    const key = `${found.start}:${found.word}:${preferredLanguage}`;
+    if (key === dismissedWordKey) {
+      setActiveWord(null);
+      setSuggestions([]);
+      return undefined;
+    }
+
+    setActiveWord(found);
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const list = await fetchPhoneticSuggestions(found.word, preferredLanguage, {
+        isOnline,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setSuggestions(list);
+      }
+    }, 120);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [text, caretPos, preferredLanguage, phoneticAvailable, phoneticEnabled, isOnline, dismissedWordKey]);
+
+  function applyTransliteration(replacement, appendSpace = false) {
+    if (!activeWord || !replacement) return;
+    const before = text.slice(0, activeWord.start);
+    const after = text.slice(activeWord.end);
+    const inserted = appendSpace ? `${replacement} ` : replacement;
+    const nextText = `${before}${inserted}${after}`;
+    const nextCaret = before.length + inserted.length;
+
+    onTextChange(nextText);
+    setSuggestions([]);
+    setActiveWord(null);
+    setCaretPos(nextCaret);
+
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }
+
+  function handleTextareaKeyDown(e) {
+    if (!phoneticAvailable || !phoneticEnabled || !activeWord || suggestions.length === 0) {
+      return;
+    }
+
+    if (e.key === ' ') {
+      e.preventDefault();
+      applyTransliteration(suggestions[0], true);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      applyTransliteration(suggestions[0], false);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setDismissedWordKey(`${activeWord.start}:${activeWord.word}:${preferredLanguage}`);
+      setSuggestions([]);
+    }
+  }
+
+  function handleLocationKeyDown(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      onCommitLocation();
+    }
+  }
 
   return (
     <form onSubmit={onSubmit} className={panelClass} aria-label="Multimodal Crisis Intake">
@@ -122,84 +229,162 @@ export default function CrisisIntakeForm({
         </div>
       </div>
 
-      {/* Text Input */}
+      {/* Text Input + Phonetic Transliteration Suggestions */}
       <div className="mb-4">
-        <label
-          htmlFor="crisis-text"
-          className="mb-1.5 block text-xs font-medium text-slate-200"
-        >
-          Situation Description (Native Script, English, or Hinglish/Tanglish)
-        </label>
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="crisis-text"
+            className="text-xs font-medium text-slate-200"
+          >
+            Situation Description (Native Script, English, or Phonetic)
+          </label>
+          {phoneticAvailable && (
+            <button
+              type="button"
+              onClick={() => setPhoneticEnabled((prev) => !prev)}
+              aria-pressed={phoneticEnabled}
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                phoneticEnabled
+                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
+                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              }`}
+            >
+              Phonetic Typing: {phoneticEnabled ? 'ON' : 'OFF'}
+            </button>
+          )}
+        </div>
         <textarea
+          ref={textareaRef}
           id="crisis-text"
           rows={4}
           value={text}
-          onChange={(e) => onTextChange(e.target.value)}
-          placeholder="Describe injuries, water level, fire/sparking, or trapped people..."
+          onChange={(e) => {
+            setDismissedWordKey('');
+            setCaretPos(e.target.selectionStart ?? e.target.value.length);
+            onTextChange(e.target.value);
+          }}
+          onClick={(e) => setCaretPos(e.currentTarget.selectionStart ?? text.length)}
+          onKeyUp={(e) => setCaretPos(e.currentTarget.selectionStart ?? text.length)}
+          onKeyDown={handleTextareaKeyDown}
+          placeholder={
+            phoneticAvailable && phoneticEnabled
+              ? `Type phonetically (e.g. "paani", "madad") and press Space/Enter for ${preferredLanguage.split(' ')[0]} script...`
+              : 'Describe injuries, water level, fire/sparking, or trapped people...'
+          }
           className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-rose-500"
         />
+
+        {phoneticAvailable && phoneticEnabled && suggestions.length > 0 && activeWord && (
+          <div
+            role="listbox"
+            aria-label="Phonetic transliteration suggestions"
+            className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-sky-500/35 bg-slate-950 px-2.5 py-2"
+          >
+            <span className="text-[11px] font-medium text-slate-400">
+              “{activeWord.word}”:
+            </span>
+            {suggestions.map((item, idx) => (
+              <button
+                key={`${item}-${idx}`}
+                type="button"
+                role="option"
+                aria-selected={idx === 0}
+                onClick={() => applyTransliteration(item, true)}
+                className={`rounded-lg border px-2 py-0.5 text-xs font-medium transition ${
+                  idx === 0
+                    ? 'border-sky-500/60 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+            <span className="ml-auto text-[10px] text-slate-400">
+              Space/Enter to insert • Esc to keep Latin
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Location & GPS Bar */}
+      {/* Location & GPS Bar with Explicit Set Location + Enter Support */}
       <div className="mb-4 rounded-xl border border-slate-800 bg-slate-950/75 p-3">
         <label
           htmlFor="location-text"
           className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-200"
         >
           <MapPin className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-          Landmark / Address & GPS
+          Landmark / Coordinates (lat,lng) & GPS
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
             id="location-text"
             type="text"
-            value={locationText}
-            onChange={(e) => onLocationTextChange(e.target.value)}
-            placeholder="Nearest landmark, highway km, ward, or pincode"
+            value={locationInput}
+            onChange={(e) => onLocationInputChange(e.target.value)}
+            onKeyDown={handleLocationKeyDown}
+            placeholder="Landmark or lat,lng (e.g. 19.0728, 72.8826)"
             className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-rose-500"
           />
-          <button
-            type="button"
-            onClick={onAttachGps}
-            disabled={isLocating}
-            aria-label="Attach current GPS coordinates"
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
-          >
-            {isLocating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            Attach GPS
-          </button>
-        </div>
-        {gpsLink && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-1.5 text-xs text-emerald-300"
-          >
-            <a
-              href={gpsLink}
-              target="_blank"
-              rel="noreferrer"
-              className="truncate underline hover:text-emerald-200"
-            >
-              GPS Locked: {gpsCoords.lat}, {gpsCoords.lng}
-            </a>
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={onRemoveGps}
-              className="text-emerald-300 hover:text-white"
-              aria-label="Remove GPS coordinates"
+              onClick={onCommitLocation}
+              aria-label="Set manual location or coordinates"
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              Set Location
             </button>
+            <button
+              type="button"
+              onClick={onAttachGps}
+              disabled={isLocating}
+              aria-label="Attach current GPS coordinates"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+            >
+              {isLocating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Attach GPS
+            </button>
+          </div>
+        </div>
+
+        {(committedLocationText || gpsLink) && (
+          <div className="mt-2 space-y-1.5" role="status" aria-live="polite">
+            {committedLocationText && (
+              <div className="rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-200">
+                <span className="font-semibold text-emerald-300">Location Set: </span>
+                {committedLocationText}
+              </div>
+            )}
+            {gpsLink && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/35 px-2.5 py-1.5 text-xs text-emerald-300">
+                <a
+                  href={gpsLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="truncate underline hover:text-emerald-200"
+                >
+                  GPS Map Link: {gpsCoords.lat}, {gpsCoords.lng}
+                </a>
+                <button
+                  type="button"
+                  onClick={onRemoveGps}
+                  className="text-emerald-300 hover:text-white"
+                  aria-label="Remove GPS coordinates"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* Compressed Image Upload & Capped Live Mic */}
+      {/* Compressed Image Upload & Reliable Audio */}
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {/* Image Upload */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3">
@@ -335,11 +520,30 @@ export default function CrisisIntakeForm({
           </div>
 
           {audioBlob && audioPreviewUrl && (
-            <div className="mt-2 space-y-1">
-              <audio controls src={audioPreviewUrl} className="h-8 w-full" />
-              <p className="truncate text-[11px] text-slate-300">
-                {audioName} ({formatBytes(audioBlob.size)} • {audioMimeType})
-              </p>
+            <div className="mt-2 space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                <span className="truncate font-semibold text-emerald-200">
+                  {audioName || 'audio-clip'}
+                </span>
+                <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                  {formatBytes(audioBlob.size)}
+                  {audioDurationSec !== null && Number.isFinite(audioDurationSec)
+                    ? ` • ${formatDuration(audioDurationSec)}`
+                    : ''}
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-400">MIME: {audioMimeType}</p>
+              <audio
+                controls
+                src={audioPreviewUrl}
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur) && dur > 0) {
+                    onAudioDurationDetected(dur);
+                  }
+                }}
+                className="h-8 w-full"
+              />
             </div>
           )}
         </div>

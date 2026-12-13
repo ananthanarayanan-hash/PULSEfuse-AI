@@ -101,3 +101,25 @@ export async function compressImageToJpeg(
 export function estimateJsonPayloadBytes(payload) {
   return new TextEncoder().encode(JSON.stringify(payload)).length;
 }
+
+const AUDIO_EXT_MIME_MAP = {
+  webm: 'audio/webm',
+  mp4: 'audio/mp4',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+};
+
+export function resolveAudioMimeType(file) {
+  if (file?.type && file.type.startsWith('audio/')) {
+    return file.type;
+  }
+  const name = String(file?.name || '').toLowerCase();
+  const ext = name.includes('.') ? name.split('.').pop() : '';
+  return AUDIO_EXT_MIME_MAP[ext] || 'audio/webm';
+}
+

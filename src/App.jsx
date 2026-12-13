@@ -12,6 +12,11 @@ import TriageReportPanel from './components/TriageReportPanel';
 import { SUPPORTED_LANGUAGES, VERIFIED_HELPLINES } from './data/helplines';
 import { runLocalFallbackTriage } from './utils/fallbackTriage';
 import {
+  buildMapsLink,
+  buildPrivacySafeSocialPost,
+  parseManualLocation,
+} from './utils/locationParser';
+import {
   MAX_AUDIO_BYTES,
   MAX_AUDIO_DURATION_SEC,
   MAX_COMBINED_PAYLOAD_BYTES,
@@ -19,6 +24,7 @@ import {
   compressImageToJpeg,
   estimateJsonPayloadBytes,
   formatBytes,
+  resolveAudioMimeType,
 } from './utils/mediaCompression';
 import {
   clearAllLocalData,
@@ -60,6 +66,7 @@ export default function App() {
   const [highContrast, setHighContrast] = useState(initialPrefs.highContrast);
 
   const [text, setText] = useState('');
+  const [locationInput, setLocationInput] = useState('');
   const [locationText, setLocationText] = useState('');
   const [gpsCoords, setGpsCoords] = useState(null);
 
@@ -73,6 +80,7 @@ export default function App() {
   const [audioPreviewUrl, setAudioPreviewUrl] = useState('');
   const [audioMimeType, setAudioMimeType] = useState('');
   const [audioName, setAudioName] = useState('');
+  const [audioDurationSec, setAudioDurationSec] = useState(null);
 
   const [isHydrated, setIsHydrated] = useState(false);
   const [isOnline, setIsOnline] = useState(
@@ -96,10 +104,12 @@ export default function App() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speechNotice, setSpeechNotice] = useState('');
   const [copied, setCopied] = useState(false);
+  const [socialCopied, setSocialCopied] = useState(false);
 
   const mediaRecorderRef = useRef(null);
   const mediaStreamRef = useRef(null);
   const recordTimerRef = useRef(null);
+  const recordingSecRef = useRef(0);
 
   const isHttpsOrLocalhost =
     typeof window === 'undefined' ||
@@ -116,6 +126,7 @@ export default function App() {
       if (draft) {
         if (draft.preferredLanguage) setPreferredLanguage(draft.preferredLanguage);
         setText(draft.text || '');
+        setLocationInput(draft.locationText || '');
         setLocationText(draft.locationText || '');
         setGpsCoords(draft.gpsCoords || null);
         if (draft.imageBlob) {
@@ -128,6 +139,9 @@ export default function App() {
           setAudioBlob(draft.audioBlob);
           setAudioMimeType(draft.audioMimeType || 'audio/webm');
           setAudioName(draft.audioName || 'voice-note');
+          setAudioDurationSec(
+            typeof draft.audioDurationSec === 'number' ? draft.audioDurationSec : null
+          );
         }
         if (draft.report) {
           setReport(draft.report);
@@ -191,6 +205,7 @@ export default function App() {
       audioBlob,
       audioMimeType,
       audioName,
+      audioDurationSec,
       report,
     });
   }, [
@@ -206,6 +221,7 @@ export default function App() {
     audioBlob,
     audioMimeType,
     audioName,
+    audioDurationSec,
     report,
   ]);
 
@@ -221,18 +237,45 @@ export default function App() {
     };
   }, []);
 
-  const gpsLink =
-    gpsCoords?.lat && gpsCoords?.lng
-      ? `https://maps.google.com/?q=${gpsCoords.lat},${gpsCoords.lng}`
-      : '';
+  const gpsLink = buildMapsLink(gpsCoords);
 
   const pendingSyncCount = savedReports.filter(
     (item) => item.status === 'Queued Offline' || item.status === 'Fallback'
   ).length;
 
+  function syncLocationToActiveReport(nextLocText, nextCoords) {
+    setReport((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        locationText: nextLocText,
+        gpsCoords: nextCoords,
+      };
+    });
+  }
+
+  function handleCommitLocation() {
+    const parsed = parseManualLocation(locationInput);
+    const nextCoords = parsed.gpsCoords || gpsCoords;
+    setLocationText(parsed.locationText);
+    if (parsed.gpsCoords) {
+      setGpsCoords(parsed.gpsCoords);
+    }
+    syncLocationToActiveReport(parsed.locationText, nextCoords);
+    setStatusError('');
+    setLiveAnnouncement(
+      parsed.gpsCoords
+        ? `Coordinates set: ${parsed.gpsCoords.lat}, ${parsed.gpsCoords.lng}`
+        : parsed.locationText
+          ? `Location set: ${parsed.locationText}`
+          : 'Manual location cleared.'
+    );
+  }
+
   function applyPreset(preset) {
     setPreferredLanguage(preset.language);
     setText(preset.text);
+    setLocationInput(preset.locationText);
     setLocationText(preset.locationText);
     setStatusError('');
     setLiveAnnouncement(`Loaded demo preset: ${preset.badge}`);
@@ -252,6 +295,7 @@ export default function App() {
           lng: Number(position.coords.longitude.toFixed(6)),
         };
         setGpsCoords(coords);
+        syncLocationToActiveReport(locationText || locationInput.trim(), coords);
         setIsLocating(false);
         setLiveAnnouncement(`GPS coordinates attached: ${coords.lat}, ${coords.lng}`);
       },
@@ -295,17 +339,25 @@ export default function App() {
   function handleAudioUpload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_AUDIO_BYTES) {
-      setStatusError(
-        `Audio clip is ${formatBytes(file.size)}. Maximum allowed audio size is ${formatBytes(
-          MAX_AUDIO_BYTES
-        )}.`
-      );
+    if (file.size === 0) {
+      setStatusError('Selected audio file is empty (0 bytes). Choose a valid audio clip.');
+      if (e.target) e.target.value = '';
       return;
     }
+    if (file.size > MAX_AUDIO_BYTES) {
+      setStatusError(
+        `Audio clip "${file.name}" is ${formatBytes(file.size)}, exceeding the ${formatBytes(
+          MAX_AUDIO_BYTES
+        )} limit.`
+      );
+      if (e.target) e.target.value = '';
+      return;
+    }
+    const resolvedMime = resolveAudioMimeType(file);
     setAudioBlob(file);
-    setAudioMimeType(file.type || 'audio/webm');
+    setAudioMimeType(resolvedMime);
     setAudioName(file.name);
+    setAudioDurationSec(null);
     setStatusError('');
     setLiveAnnouncement(`Audio file attached: ${file.name}`);
     if (e.target) e.target.value = '';
@@ -317,6 +369,13 @@ export default function App() {
       recordTimerRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        if (typeof mediaRecorderRef.current.requestData === 'function') {
+          mediaRecorderRef.current.requestData();
+        }
+      } catch {
+        // Ignore if recorder doesn't support requestData before stop
+      }
       mediaRecorderRef.current.stop();
     }
     setIsRecording(false);
@@ -369,13 +428,15 @@ export default function App() {
       recorder.onstop = () => {
         const actualMime = recorder.mimeType || selectedMime || 'audio/webm';
         const blob = new Blob(chunks, { type: actualMime });
-        if (blob.size > MAX_AUDIO_BYTES) {
+        if (blob.size === 0) {
+          setStatusError('No audio data captured. Hold the microphone active for at least 1 second.');
+        } else if (blob.size > MAX_AUDIO_BYTES) {
           setStatusError(
             `Recorded audio reached ${formatBytes(blob.size)} (cap ${formatBytes(
               MAX_AUDIO_BYTES
-            )}). Trim or re-record shorter clip.`
+            )}). Please record a shorter clip.`
           );
-        } else if (blob.size > 0) {
+        } else {
           const ext = actualMime.includes('mp4')
             ? 'mp4'
             : actualMime.includes('ogg')
@@ -384,6 +445,7 @@ export default function App() {
           setAudioBlob(blob);
           setAudioMimeType(actualMime);
           setAudioName(`voice-note-${new Date().toLocaleTimeString()}.${ext}`);
+          setAudioDurationSec(Math.max(1, recordingSecRef.current));
           setLiveAnnouncement('Voice recording saved locally.');
         }
         stream.getTracks().forEach((track) => track.stop());
@@ -391,19 +453,18 @@ export default function App() {
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start(1000);
+      recorder.start(500);
+      recordingSecRef.current = 0;
       setRecordingSeconds(0);
       setRecordingBytes(0);
       setIsRecording(true);
 
       recordTimerRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          const next = prev + 1;
-          if (next >= MAX_AUDIO_DURATION_SEC) {
-            stopActiveRecording();
-          }
-          return next;
-        });
+        recordingSecRef.current += 1;
+        setRecordingSeconds(recordingSecRef.current);
+        if (recordingSecRef.current >= MAX_AUDIO_DURATION_SEC) {
+          stopActiveRecording();
+        }
       }, 1000);
     } catch (err) {
       setStatusError(
@@ -526,6 +587,13 @@ export default function App() {
       return;
     }
 
+    // Commit any typed manual location/coordinates seamlessly on submit too
+    const parsedLoc = parseManualLocation(locationInput);
+    const activeLocText = parsedLoc.locationText || locationText;
+    const activeGps = parsedLoc.gpsCoords || gpsCoords;
+    if (parsedLoc.locationText !== locationText) setLocationText(parsedLoc.locationText);
+    if (parsedLoc.gpsCoords) setGpsCoords(parsedLoc.gpsCoords);
+
     setStatusError('');
     setPrivacyNotice('');
     setIsAnalyzing(true);
@@ -539,15 +607,15 @@ export default function App() {
         audBlob: audioBlob,
         audMime: audioMimeType,
         lang: preferredLanguage,
-        locText: locationText,
-        coords: gpsCoords,
+        locText: activeLocText,
+        coords: activeGps,
       });
 
       const enriched = {
         ...result,
         analyzedAt: new Date().toISOString(),
-        locationText,
-        gpsCoords,
+        locationText: activeLocText,
+        gpsCoords: activeGps,
       };
 
       setReport(enriched);
@@ -560,8 +628,8 @@ export default function App() {
 
       const fingerprint = computeReportFingerprint({
         text,
-        locationText,
-        gpsCoords,
+        locationText: activeLocText,
+        gpsCoords: activeGps,
         imageSize: imageBlob?.size || 0,
         audioSize: audioBlob?.size || 0,
       });
@@ -573,14 +641,15 @@ export default function App() {
         status,
         payloadMeta: {
           text,
-          locationText,
-          gpsCoords,
+          locationText: activeLocText,
+          gpsCoords: activeGps,
           preferredLanguage,
           imageName,
           imageMimeType,
           imageStats,
           audioName,
           audioMimeType,
+          audioDurationSec,
         },
         imageBlob,
         audioBlob,
@@ -646,6 +715,7 @@ export default function App() {
   function loadSavedEntry(entry) {
     setPreferredLanguage(entry.payloadMeta?.preferredLanguage || 'Auto-Detect');
     setText(entry.payloadMeta?.text || '');
+    setLocationInput(entry.payloadMeta?.locationText || '');
     setLocationText(entry.payloadMeta?.locationText || '');
     setGpsCoords(entry.payloadMeta?.gpsCoords || null);
     setImageBlob(entry.imageBlob || null);
@@ -655,6 +725,11 @@ export default function App() {
     setAudioBlob(entry.audioBlob || null);
     setAudioMimeType(entry.payloadMeta?.audioMimeType || '');
     setAudioName(entry.payloadMeta?.audioName || '');
+    setAudioDurationSec(
+      typeof entry.payloadMeta?.audioDurationSec === 'number'
+        ? entry.payloadMeta.audioDurationSec
+        : null
+    );
     setReport(entry.report);
     setActionTab(entry.report?.regionalActionPlan?.length ? 'regional' : 'english');
     setSpeechNotice('');
@@ -681,6 +756,7 @@ export default function App() {
 
   function clearDraft() {
     setText('');
+    setLocationInput('');
     setLocationText('');
     setGpsCoords(null);
     setImageBlob(null);
@@ -690,6 +766,7 @@ export default function App() {
     setAudioBlob(null);
     setAudioMimeType('');
     setAudioName('');
+    setAudioDurationSec(null);
     setStatusError('');
   }
 
@@ -779,13 +856,13 @@ export default function App() {
       .filter(Boolean)
       .map((h) => `- ${h.name}: ${h.number}${h.altNumber ? ` / ${h.altNumber}` : ''}`);
 
+    const activeLoc = report.locationText || locationText;
+    const activeCoords = report.gpsCoords || gpsCoords;
+    const mapsUrl = buildMapsLink(activeCoords);
+
     const locLine = [
-      report.locationText || locationText
-        ? `Landmark: ${report.locationText || locationText}`
-        : null,
-      report.gpsCoords?.lat && report.gpsCoords?.lng
-        ? `GPS: https://maps.google.com/?q=${report.gpsCoords.lat},${report.gpsCoords.lng}`
-        : null,
+      activeLoc ? `Landmark: ${activeLoc}` : null,
+      mapsUrl ? `GPS: ${mapsUrl}` : null,
     ]
       .filter(Boolean)
       .join(' | ');
@@ -830,6 +907,23 @@ export default function App() {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setStatusError('Clipboard permission denied. Use Download .txt instead.');
+    }
+  }
+
+  async function handleCopySocialPost() {
+    if (!report) return;
+    const post = buildPrivacySafeSocialPost({
+      report,
+      locationText: report.locationText || locationText,
+      gpsCoords: report.gpsCoords || gpsCoords,
+    });
+    try {
+      await navigator.clipboard.writeText(post);
+      setSocialCopied(true);
+      setLiveAnnouncement('Privacy-safe social post copied to clipboard.');
+      setTimeout(() => setSocialCopied(false), 2000);
+    } catch {
+      setStatusError('Clipboard permission denied.');
     }
   }
 
@@ -918,17 +1012,23 @@ export default function App() {
           <section className="space-y-5 lg:col-span-5" aria-label="Crisis Intake & Local Queue">
             <CrisisIntakeForm
               panelClass={panelClass}
+              isOnline={isOnline}
               preferredLanguage={preferredLanguage}
               onPreferredLanguageChange={setPreferredLanguage}
               text={text}
               onTextChange={setText}
-              locationText={locationText}
-              onLocationTextChange={setLocationText}
+              locationInput={locationInput}
+              onLocationInputChange={setLocationInput}
+              committedLocationText={locationText}
+              onCommitLocation={handleCommitLocation}
               gpsCoords={gpsCoords}
               gpsLink={gpsLink}
               isLocating={isLocating}
               onAttachGps={handleAttachGps}
-              onRemoveGps={() => setGpsCoords(null)}
+              onRemoveGps={() => {
+                setGpsCoords(null);
+                syncLocationToActiveReport(locationText, null);
+              }}
               onApplyPreset={applyPreset}
               onClearDraft={clearDraft}
               imageBlob={imageBlob}
@@ -947,6 +1047,8 @@ export default function App() {
               audioPreviewUrl={audioPreviewUrl}
               audioMimeType={audioMimeType}
               audioName={audioName}
+              audioDurationSec={audioDurationSec}
+              onAudioDurationDetected={(dur) => setAudioDurationSec(dur)}
               isRecording={isRecording}
               recordingSeconds={recordingSeconds}
               recordingBytes={recordingBytes}
@@ -956,6 +1058,7 @@ export default function App() {
                 setAudioBlob(null);
                 setAudioMimeType('');
                 setAudioName('');
+                setAudioDurationSec(null);
               }}
               isAnalyzing={isAnalyzing}
               onSubmit={handleAnalyze}
@@ -1065,7 +1168,9 @@ export default function App() {
               onReadAloud={handleReadAloud}
               fullDispatchText={fullDispatchText}
               copied={copied}
+              socialCopied={socialCopied}
               onCopyReport={handleCopyReport}
+              onCopySocialPost={handleCopySocialPost}
               onDownloadTxt={handleDownloadTxt}
             />
           </section>

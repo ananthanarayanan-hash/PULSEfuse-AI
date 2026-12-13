@@ -7,6 +7,7 @@ import {
   MessageSquare,
   PhoneCall,
   Send,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Volume2,
@@ -57,7 +58,9 @@ export default function TriageReportPanel({
   onReadAloud,
   fullDispatchText,
   copied,
+  socialCopied,
   onCopyReport,
+  onCopySocialPost,
   onDownloadTxt,
 }) {
   if (!report) {
@@ -70,7 +73,7 @@ export default function TriageReportPanel({
         }`}
       >
         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/40 bg-rose-500/10">
-          <ShieldAlert className="h-7 w-7 text-rose-400" />
+          <ShieldAlert className="h-7 w-7 text-rose-400" aria-hidden="true" />
         </div>
         <h2 className="text-lg font-semibold text-white">
           Ready for Multimodal Crisis Triage
@@ -88,7 +91,7 @@ export default function TriageReportPanel({
           <div className="rounded-xl border border-slate-700 bg-slate-950/90 p-3">
             <div className="text-xs font-semibold text-sky-300">13+ Indian Languages</div>
             <p className="mt-1 text-[11px] text-slate-300">
-              Supports native scripts, Hinglish, Tanglish & speech output.
+              Supports native scripts, phonetic typing, Hinglish & speech output.
             </p>
           </div>
           <div className="rounded-xl border border-slate-700 bg-slate-950/90 p-3">
@@ -177,7 +180,7 @@ export default function TriageReportPanel({
             Uncertainty, Completeness & Language Interpretation
           </h3>
           <div className="flex items-center gap-1.5">
-            <Globe2 className="h-3.5 w-3.5 text-sky-400" />
+            <Globe2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
             <label htmlFor="override-lang" className="sr-only">
               Language Override
             </label>
@@ -263,7 +266,7 @@ export default function TriageReportPanel({
         </div>
         {report.signalFusion?.missingInfoAlert && (
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/45 px-3.5 py-2.5 text-xs text-amber-100">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
             <div>
               <span className="font-semibold">Missing Dispatch Info: </span>
               {report.signalFusion.missingInfoAlert}
@@ -282,7 +285,7 @@ export default function TriageReportPanel({
           }`}
         >
           <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-emerald-300">
-            <CheckCircle2 className="h-4 w-4" />
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             Confirmed Observations
           </h3>
           <ul className="space-y-2 text-xs leading-relaxed text-slate-100">
@@ -303,7 +306,7 @@ export default function TriageReportPanel({
           }`}
         >
           <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-amber-300">
-            <ShieldAlert className="h-4 w-4" />
+            <ShieldAlert className="h-4 w-4" aria-hidden="true" />
             AI Risk Assessment (Unverified)
           </h3>
           <ul className="space-y-2 text-xs leading-relaxed text-slate-100">
@@ -385,12 +388,12 @@ export default function TriageReportPanel({
             >
               {isSpeaking ? (
                 <>
-                  <VolumeX className="h-3.5 w-3.5" />
+                  <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
                   Stop Audio
                 </>
               ) : (
                 <>
-                  <Volume2 className="h-3.5 w-3.5" />
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                   Read Aloud
                 </>
               )}
@@ -399,7 +402,11 @@ export default function TriageReportPanel({
         </div>
 
         {speechNotice && (
-          <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-3 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200"
+          >
             {speechNotice}
           </div>
         )}
@@ -426,7 +433,7 @@ export default function TriageReportPanel({
       <div className={cardClass}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             Verified Indian Emergency Resources
           </h3>
           <span className="text-[11px] text-slate-400">
@@ -457,7 +464,7 @@ export default function TriageReportPanel({
                     href={`tel:${service.number}`}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500"
                   >
-                    <PhoneCall className="h-3.5 w-3.5" />
+                    <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                     Call {service.number}
                   </a>
                   {service.altNumber && (
@@ -465,7 +472,7 @@ export default function TriageReportPanel({
                       href={`tel:${service.altNumber}`}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
                     >
-                      <PhoneCall className="h-3.5 w-3.5" />
+                      <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
                       Alt {service.altNumber}
                     </a>
                   )}
@@ -485,7 +492,7 @@ export default function TriageReportPanel({
         </div>
       </div>
 
-      {/* Shareable Dispatch Report */}
+      {/* Shareable Dispatch Report + Share / Community Help */}
       <div className={cardClass}>
         <h3 className="mb-2.5 text-sm font-semibold text-white">
           Shareable Dispatch Report
@@ -500,7 +507,7 @@ export default function TriageReportPanel({
             onClick={onCopyReport}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
           >
-            <ClipboardCopy className="h-3.5 w-3.5" />
+            <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
             {copied ? 'Copied!' : 'Copy Report'}
           </button>
 
@@ -509,7 +516,7 @@ export default function TriageReportPanel({
             onClick={onDownloadTxt}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Download .txt
           </button>
 
@@ -519,7 +526,7 @@ export default function TriageReportPanel({
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="h-3.5 w-3.5" aria-hidden="true" />
             WhatsApp
           </a>
 
@@ -527,9 +534,33 @@ export default function TriageReportPanel({
             href={smsUrl}
             className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-sky-500"
           >
-            <MessageSquare className="h-3.5 w-3.5" />
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
             SMS
           </a>
+        </div>
+
+        {/* Share / Community Help */}
+        <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/85 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+              <Share2 className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+              Share / Community Help
+            </div>
+            <button
+              type="button"
+              onClick={onCopySocialPost}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/45 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+              {socialCopied ? 'Social Post Copied!' : 'Copy Social Post'}
+            </button>
+          </div>
+          <p className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-200/90">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+            <span>
+              Social media is <strong>not a substitute for calling 112</strong> and does not guarantee real-time emergency dispatch. Copy Social Post strips raw phone numbers and emails before sharing.
+            </span>
+          </p>
         </div>
       </div>
     </div>
