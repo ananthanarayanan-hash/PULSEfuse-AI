@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Vercel
+.vercel
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Large media & local captures outside /public
+*.mp4
+*.mov
+*.webm
+*.png
+!/public/**/*.png
